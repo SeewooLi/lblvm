@@ -584,12 +584,13 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
 dr_group <- function(
     data, group, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, initialitem=NULL, ngrid=1000,
     max_iter=200, threshold=0.000001, contrast_m=NULL, eq_constraint=NULL,
-    par_id=NULL, grouping=NULL, est_cov=FALSE, f_cov=NULL, threshold2=0.01){
+    par_id=NULL, grouping=NULL, f_struc_control=NULL, threshold2=0.01){
 
   if(is.null(colnames(data))) colnames(data) <- paste0("v", 1:ncol(data))
 
   # the number of groups
   ngroup <- length(unique(group))
+  N_g <- as.vector(table(group))
   nitem_g <- nrow(initialitem[[1]])/ngroup
 
   # setting grid on the latent space
@@ -606,14 +607,16 @@ dr_group <- function(
 
   # preparation for EM
   I <- initialitem
-  prior0 <- mvtnorm::dmvnorm(grid,
-                             mean = rep(0, dimension),
-                             sigma = if(is.null(f_cov)) diag(dimension) else f_cov
-  )
-  prior0 <- prior0/sum(prior0)
+  prior_param <- format_to_prior(f_struc_control$init_mat)
+
   prior <- list()
   for(g in 1:ngroup){
-    prior[[g]] <- prior0
+    prior0 <- mvtnorm::dmvnorm(grid,
+                               mean = prior_param$f_mean[[g]],
+                               sigma = prior_param$cov_mat[[g]]
+    )
+    prior[[g]] <- prior0/sum(prior0)
+
   }
 
   iter <- 0
@@ -666,48 +669,27 @@ dr_group <- function(
     eff_par_c <- M$eff_par
 
     # estimating cov matrix
-    factor_means <- list()
-    cov_mat <- list()
-    sds <- list()
-    for(g in 1:ngroup){
-      factor_means[[g]] <- as.vector(Ak[[g]] %*% grid)
-      cov_mat[[g]] <- t(grid) %*% sweep(grid, 1, Ak[[g]], FUN = "*") - factor_means[[g]] %*% t(factor_means[[g]])
-      sds[[g]] <- sqrt(diag(cov_mat[[g]]))
-    }
+    prior_param <- f_struc_update(f_struc_control, Ak, N_g, ngroup, grid)
 
 
     # update prior
-    if(est_cov){
-      f_cov <- list()
-      prior <- list()
-      for(g in 1:ngroup){
-        f_cov[[g]] <- cov_mat[[g]]
-        prior[[g]] <- mvtnorm::dmvnorm(grid,
-                                   mean = factor_means[[g]] - factor_means[[1]],
-                                   sigma = f_cov[[g]] / (sds[[1]] %o% sds[[1]])
-                                   )
-        prior[[g]] <- prior[[g]]/sum(prior[[g]])
-      }
-    } else{
-      f_cov <- list()
-      prior <- list()
-      for(g in 1:ngroup){
-        f_cov[[g]] <- cov_mat[[g]]
-        prior[[g]] <- mvtnorm::dmvnorm(grid,
-                                       mean = factor_means[[g]] - factor_means[[1]],
-                                       sigma = diag(diag(f_cov[[g]] / (sds[[1]] %o% sds[[1]])))
-        )
-        prior[[g]] <- prior[[g]]/sum(prior[[g]])
-      }
+    prior <- list()
+    for(g in 1:ngroup){
+      prior0 <- mvtnorm::dmvnorm(grid,
+                                 mean = prior_param$f_mean[[g]],
+                                 sigma = prior_param$cov_mat[[g]]
+      )
+      prior[[g]] <- prior0/sum(prior0)
     }
+    sds <- sqrt(diag(prior_param$cov_mat[[1]]))
 
     # adjust parameters
     if(dimension == 1){
-      initialitem[[1]][,1] <- initialitem[[1]][,1] * sds[[1]]
-      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * factor_means[[1]]
+      initialitem[[1]][,1] <- initialitem[[1]][,1] * sds
+      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * prior_param$f_mean[[1]]
     }else{
-      initialitem[[1]][,1:dimension] <- sweep(initialitem[[1]][,1:dimension], 2, sds[[1]], FUN = "*")
-      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% factor_means[[1]]
+      initialitem[[1]][,1:dimension] <- sweep(initialitem[[1]][,1:dimension], 2, sds, FUN = "*")
+      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% prior_param$f_mean[[1]]
     }
     initialitem[[1]][is.na(par_id[,1:(dimension+1)])] <- init[[1]][is.na(par_id[,1:(dimension+1)])]
     if(!is.null(eq_constraint) & (max(eq_constraint)>0)){
@@ -768,8 +750,8 @@ dr_group <- function(
          AIC= -2*logL+2*eff_par_c,
          BIC= -2*logL+log(mean(colSums(!is.na(data))))*eff_par_c,
          ICOMP= ICOMP(logL, M$se_cov_raw),
-         cov_mat = f_cov,
-         f_mean = factor_means,
+         cov_mat = prior_param$cov_mat,
+         f_mean = prior_param$f_mean,
          eff_par = eff_par_c,
          Options = Options # specified argument values
     ),

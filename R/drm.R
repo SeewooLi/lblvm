@@ -246,8 +246,6 @@ cfa_drm <- function(formula,data,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,max_
 #'   {|\log \mathcal{L}| + \delta}}.
 #' @param eq_interval A logical value indicating whether category intervals
 #'   are equally spaced. Defaults to `FALSE`.
-#' @param est_cov A logical value indicating whether to estimate the covariance
-#'   matrix of the latent variables \eqn{\theta}. Defaults to `TRUE`.
 #'
 #' @returns A list containing the following objects:
 #' \describe{
@@ -276,7 +274,7 @@ cfa_drm <- function(formula,data,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,max_
 #' @export
 #'
 cfa_drm_mg <- function(formula,data,group,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,max_iter=200,
-                      threshold=0.000001, eq_interval = FALSE,est_cov = TRUE){
+                      threshold=0.000001, eq_interval = FALSE){
 
   # checking and reordering responses
   data <- check_data_cat(data)
@@ -292,6 +290,10 @@ cfa_drm_mg <- function(formula,data,group,t_prior=NULL,range=c(-4,4),q=41,ngrid=
                                            eq_interval = eq_interval,
                                            ngroup = length(unique(group)),
                                            group_label = grouped$group_char)
+
+  f_struc_control <- group_distribution_matrices(erase_comments(formula, remove_f_struc = FALSE),
+                                                M = helper_matrices$d,
+                                                G = length(unique(group)))
 
   fit <- dr_group(data,
                   group = group,
@@ -309,7 +311,7 @@ cfa_drm_mg <- function(formula,data,group,t_prior=NULL,range=c(-4,4),q=41,ngrid=
                   threshold = threshold,
                   range = range,
                   q = q,
-                  est_cov = est_cov,
+                  f_struc_control = f_struc_control,
                   t_prior = t_prior
   )
 

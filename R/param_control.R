@@ -1,8 +1,14 @@
-erase_comments <- function(x) {
-  paste(
-    sub("#.*$", "", strsplit(x, "\n", fixed = TRUE)[[1]]),
-    collapse = "\n"
-  )
+erase_comments <- function(x, remove_f_struc = TRUE) {
+
+  lines <- strsplit(x, "\n", fixed = TRUE)[[1]]
+
+  lines <- sub("#.*$", "", lines)
+
+  if (remove_f_struc) {
+    lines <- lines[!grepl("^\\s*(MEAN|VAR|COR)\\b", lines)]
+  }
+
+  return(paste(lines, collapse = "\n"))
 }
 
 
@@ -567,6 +573,7 @@ group_distribution_matrices <- function(syntax = "", M, G) {
   lines <- trimws(unlist(strsplit(syntax, "\n", fixed = TRUE)))
   lines <- trimws(sub("#.*$", "", lines))
   lines <- lines[nzchar(lines)]
+  lines <- lines[grepl("^(MEAN|VAR|COR)\\b", lines)]
 
   eq_num <- rep(0, 3)
 
@@ -688,4 +695,121 @@ group_distribution_matrices <- function(syntax = "", M, G) {
     eq_constraint = eq_constraint,
     par_id = par_id
   )
+}
+
+format_to_prior <- function(init_mat) {
+
+  mean_mat <- init_mat$MEAN
+  var_mat  <- init_mat$VAR
+  cor_mat  <- init_mat$COR
+
+  dims   <- rownames(mean_mat)
+  groups <- colnames(mean_mat)
+  M      <- nrow(mean_mat)
+
+  # Initialize output
+  f_mean  <- vector("list", length(groups))
+  cov_mat <- vector("list", length(groups))
+
+  names(f_mean)  <- groups
+  names(cov_mat) <- groups
+
+  # Convert each group
+  for (g in groups) {
+
+    # Mean vector
+    f_mean[[g]] <- setNames(
+      mean_mat[, g],
+      dims
+    )
+
+    # Variance-covariance matrix
+    Sigma <- diag(var_mat[, g], nrow = M)
+
+    dimnames(Sigma) <- list(dims, dims)
+
+    if (M > 1) {
+
+      for (i in seq_len(M - 1)) {
+        for (j in (i + 1):M) {
+
+          pair <- paste(dims[i], dims[j], sep = "_")
+
+          rho <- cor_mat[pair, g]
+
+          Sigma[i, j] <- rho * sqrt(
+            var_mat[i, g] * var_mat[j, g]
+          )
+
+          Sigma[j, i] <- Sigma[i, j]
+        }
+      }
+    }
+
+    cov_mat[[g]] <- Sigma
+  }
+
+  list(
+    f_mean = f_mean,
+    cov_mat = cov_mat
+  )
+}
+
+
+f_struc_update <- function(f_struc_control, Ak, N_g, ngroup, grid){
+  dimension <- ncol(grid)
+
+  # initialization
+  new_est <- new_est_temp <- f_struc_control$init_mat
+
+  # mean
+  for(g in seq_len(ngroup)){
+    new_est$MEAN[,g] <- as.vector(Ak[[g]] %*% grid) * N_g[g]
+    new_est_temp$MEAN[,g] <- as.vector(Ak[[g]] %*% grid)
+  }
+  for(i in seq_len(max(f_struc_control$par_id$MEAN, na.rm = TRUE))){
+    idx_temp <- which(f_struc_control$par_id$MEAN == i, arr.ind = TRUE)
+    new_est$MEAN[idx_temp] <- sum(new_est$MEAN[idx_temp])/sum(N_g[idx_temp[,2]])
+  }
+  new_est$MEAN <- sweep(new_est$MEAN,
+                        1,
+                        new_est_temp$MEAN[,1] - f_struc_control$init_mat$MEAN[,1], # centering
+                        FUN = "-")
+  new_est$MEAN[is.na(f_struc_control$par_id$MEAN)] <-
+    f_struc_control$init_mat$MEAN[is.na(f_struc_control$par_id$MEAN)]
+
+  # var & cor
+  cov_mat <- list()
+  for(g in seq_len(ngroup)){
+    cov_mat[[g]] <- t(grid) %*% sweep(grid, 1, Ak[[g]], FUN = "*") - new_est_temp$MEAN[,g] %*% t(new_est_temp$MEAN[,g])
+    new_est$VAR[,g] <- N_g[g] * diag(cov_mat[[g]])
+    new_est_temp$VAR[,g] <- diag(cov_mat[[g]])
+
+    sds <- sqrt(diag(cov_mat[[g]]))
+    cov_mat[[g]] <- N_g[g] * cov_mat[[g]] / (sds %o% sds)
+
+    if(dimension > 1) new_est$COR[,g] <- as.vector(cov_mat[[g]][lower.tri(cov_mat[[g]])])
+  }
+
+  for(i in seq_len(max(f_struc_control$par_id$VAR, na.rm = TRUE))){
+    idx_temp <- which(f_struc_control$par_id$VAR == i, arr.ind = TRUE)
+    new_est$VAR[idx_temp] <- sum(new_est$VAR[idx_temp])/sum(N_g[idx_temp[,2]])
+  }
+  new_est$VAR <- sweep(new_est$VAR,
+                       1,
+                       f_struc_control$init_mat$VAR[,1] / new_est_temp$VAR[,1], # scaling
+                       FUN = "*")
+  new_est$VAR[is.na(f_struc_control$par_id$VAR)] <-
+    f_struc_control$init_mat$VAR[is.na(f_struc_control$par_id$VAR)]
+
+  if(dimension > 1){
+    for(i in seq_len(max(f_struc_control$par_id$COR, na.rm = TRUE))){
+      idx_temp <- which(f_struc_control$par_id$COR == i, arr.ind = TRUE)
+      new_est$COR[idx_temp] <- sum(new_est$COR[idx_temp])/sum(N_g[idx_temp[,2]])
+    }
+    new_est$COR[is.na(f_struc_control$par_id$COR)] <-
+      f_struc_control$init_mat$COR[is.na(f_struc_control$par_id$COR)]
+  }
+
+  return(format_to_prior(new_est))
 }
