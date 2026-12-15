@@ -496,3 +496,196 @@ group_helper_matrices <- function(formula_string, data, eq_interval = FALSE, ngr
     d = d
   ))
 }
+
+# controlling the latent factor distributions
+# syntax <- "
+# MEAN.1.G2 <- 1
+# MEAN.2.G1 == MEAN.2.G2
+# VAR.2.G1 == VAR.2.G3
+# VAR.3.G3 == VAR.3.G4
+# COR.1_2.G1 == COR.1_2.G2 == COR.1_2.G3
+# VAR.1.G1 == VAR.1.G2
+# "
+# M <- 3
+# G <- 4
+# group_distribution_matrices(syntax, M, G)
+
+group_distribution_matrices <- function(syntax = "", M, G) {
+
+  types <- c("MEAN", "VAR", "COR")
+  groups <- paste0("G", seq_len(G))
+
+  # 1. Default matrices
+  rows <- list(
+    MEAN = as.character(seq_len(M)),
+    VAR  = as.character(seq_len(M)),
+    COR  = unlist(lapply(seq_len(M - 1), function(i) {
+      paste0(i, "_", (i + 1):M)
+    }))
+  )
+
+  init_mat <- load_mat <- eq_constraint <- par_id <- list()
+
+  for (type in types) {
+
+    nr <- length(rows[[type]])
+
+    init_mat[[type]] <- matrix(
+      0, nr, G,
+      dimnames = list(rows[[type]], groups)
+    )
+
+    load_mat[[type]] <- matrix(
+      1, nr, G,
+      dimnames = list(rows[[type]], groups)
+    )
+
+    eq_constraint[[type]] <- matrix(
+      0, nr, G,
+      dimnames = list(rows[[type]], groups)
+    )
+
+    # Default identification
+    if (type == "MEAN") {
+      init_mat[[type]][, 1] <- 0
+      load_mat[[type]][, 1] <- 0
+    }
+
+    if (type == "VAR") {
+      init_mat[[type]][, 1:G] <- 1
+      load_mat[[type]][, 1] <- 0
+    }
+
+    # Unique initial parameter IDs
+    par_id[[type]] <- matrix(
+      seq_len(nr * G), nr, G,
+      dimnames = list(rows[[type]], groups)
+    )
+  }
+
+  # 2. Parse syntax line by line
+  lines <- trimws(unlist(strsplit(syntax, "\n", fixed = TRUE)))
+  lines <- trimws(sub("#.*$", "", lines))
+  lines <- lines[nzchar(lines)]
+
+  eq_num <- rep(0, 3)
+
+  for (i in seq_along(lines)) {
+
+    line <- lines[i]
+
+    # Fixed-value assignment
+    if (grepl("<-", line, fixed = TRUE)) {
+
+      parts <- strsplit(line, "<-", fixed = TRUE)[[1]]
+      term <- trimws(parts[1])
+      value <- as.numeric(trimws(parts[2]))
+
+      p <- strsplit(term, ".", fixed = TRUE)[[1]]
+      type <- p[1]
+      row <- p[2]
+      group <- p[3]
+
+      if (!type %in% types ||
+          !row %in% rows[[type]] ||
+          !group %in% groups ||
+          length(value) != 1 || !is.finite(value)) {
+        stop(paste("Invalid assignment:", line))
+      }
+
+      init_mat[[type]][row, group] <- value
+      load_mat[[type]][row, group] <- 0
+    }
+
+    # Equality constraint
+    else if (grepl("==", line, fixed = TRUE)) {
+
+      terms <- trimws(
+        strsplit(line, "==", fixed = TRUE)[[1]]
+      )
+
+      parsed <- strsplit(terms, ".", fixed = TRUE)
+
+      type <- vapply(parsed, `[`, character(1), 1)
+
+      if (length(unique(type)) != 1 || !type[1] %in% types) {
+        stop(paste("Invalid equality constraint:", line))
+      }
+
+      type <- type[1]
+      eq_num[type == types] <- eq_num[type == types] + 1
+
+      cells <- vapply(parsed, function(x) {
+        if (length(x) != 3 ||
+            !x[2] %in% rows[[type]] ||
+            !x[3] %in% groups) {
+          stop(paste("Invalid parameter:", paste(x, collapse = ".")))
+        }
+        paste(x[2], x[3], sep = "::")
+      }, character(1))
+
+      # Store the equality constraint
+      for (cell in cells) {
+        p <- strsplit(cell, "::", fixed = TRUE)[[1]]
+        eq_constraint[[type]][p[1], p[2]] <- eq_num[type == types]
+      }
+    }
+
+    else {
+      stop(paste("Unrecognized command:", line))
+    }
+  }
+
+  for(type in types){
+    par_id[[type]] <- par_id[[type]] + max(c(0, eq_constraint[[type]]))
+    par_id[[type]][eq_constraint[[type]] != 0] <- eq_constraint[[type]][eq_constraint[[type]] != 0]
+  }
+
+  # 3. Propagate fixed values through equality constraints
+  for (type in types) {
+
+    ids <- unique(as.vector(par_id[[type]]))
+
+    for (id in ids) {
+
+      index <- which(par_id[[type]] == id, arr.ind = TRUE)
+
+      fixed <- index[
+        load_mat[[type]][index] == 0, , drop = FALSE
+      ]
+
+      if (nrow(fixed) > 0) {
+
+        values <- unique(init_mat[[type]][
+          cbind(fixed[, 1], fixed[, 2])
+        ])
+
+        if (length(values) > 1) {
+          stop("Conflicting fixed values in an equality constraint.")
+        }
+
+        init_mat[[type]][index] <- values[1]
+        load_mat[[type]][index] <- 0
+      }
+    }
+  }
+
+  # 4. Remove IDs for fixed parameters and renumber free parameters
+  for (type in types) {
+
+    par_id[[type]][load_mat[[type]] == 0] <- NA
+
+    free_ids <- sort(unique(stats::na.omit(as.vector(par_id[[type]]))))
+
+    for (i in seq_along(free_ids)) {
+      par_id[[type]][par_id[[type]] == free_ids[i]] <- i
+    }
+  }
+
+  list(
+    init_mat = init_mat,
+    load_mat = load_mat,
+    eq_constraint = eq_constraint,
+    par_id = par_id
+  )
+}
