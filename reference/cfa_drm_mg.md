@@ -16,8 +16,7 @@ cfa_drm_mg(
   ngrid = 1000,
   max_iter = 200,
   threshold = 1e-06,
-  eq_interval = FALSE,
-  est_cov = TRUE
+  eq_interval = FALSE
 )
 ```
 
@@ -74,11 +73,6 @@ cfa_drm_mg(
 
   A logical value indicating whether category intervals are equally
   spaced. Defaults to `FALSE`.
-
-- est_cov:
-
-  A logical value indicating whether to estimate the covariance matrix
-  of the latent variables \\\theta\\. Defaults to `TRUE`.
 
 ## Value
 
