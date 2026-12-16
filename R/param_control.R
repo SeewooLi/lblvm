@@ -350,7 +350,7 @@ cfa_helper_matrices <- function(formula_string, data, eq_interval = FALSE){
   }
 
 
-  init_mat <- cbind(matrix(rep(1/d, each=ncol(data)*d), nrow=ncol(data)),
+  init_mat <- cbind(matrix(rep(c((d:1)/d), each=ncol(data)), nrow=ncol(data)),
                     as.numeric(scale(colMeans(data, na.rm = TRUE)/category, center = TRUE, scale = TRUE)/2)
   )* cbind(load_mat, 1)
   init_mat <- cbind(init_mat, init_mat2)
@@ -399,7 +399,7 @@ cfa_helper_matrices_cont <- function(formula_string, data){
   fns <- c(colnames(load_mat), "c", "nu")
   load_mat <- cbind(load_mat,1,1)
 
-  init_mat <- cbind(matrix(rep(1/d, each=ncol(data)*d), nrow=ncol(data)),
+  init_mat <- cbind(matrix(rep(c((d:1)/d), each=ncol(data)), nrow=ncol(data)),
                     as.numeric(scale(colMeans(data, na.rm = TRUE), center = TRUE, scale = TRUE)/2),
                     2
   )* load_mat
@@ -467,7 +467,7 @@ group_helper_matrices <- function(formula_string, data, eq_interval = FALSE, ngr
   }
 
 
-  init_mat <- cbind(matrix(rep(1/d, each=nrow(load_mat)*d), nrow=nrow(load_mat)),
+  init_mat <- cbind(matrix(rep(c((d:1)/d), each=nrow(load_mat)), nrow=nrow(load_mat)),
                     as.numeric(scale(colMeans(data, na.rm = TRUE)/category, center = TRUE, scale = TRUE)/2)
   )* cbind(load_mat, 1)
   init_mat <- cbind(init_mat, init_mat2)
