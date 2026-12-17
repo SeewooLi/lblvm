@@ -44,6 +44,87 @@ cut_trans <- function(x){
   )
 }
 
+
+#' Compute Category Probabilities Under the DRM
+#'
+#' Computes category response probabilities using the DRM,
+#' given latent traits, item parameters, and response-category cut scores.
+#'
+#' @param theta A numeric matrix of latent trait values, with rows
+#'   representing respondents and columns representing latent dimensions.
+#' @param a A numeric vector of item discrimination parameters, with
+#'   one element per latent dimension.
+#' @param c A numeric intercept parameter.
+#' @param nu A positive precision parameter of the beta distribution.
+#' @param ncats An integer specifying the number of response categories.
+#'   Used to determine equally spaced cut scores when `cut_score` is `NULL`.
+#' @param cut_score A numeric vector of response-category cut scores
+#'   between 0 and 1. If `NULL`, equally spaced cut scores are determined
+#'   by `ncats`.
+#' @param return_mu Logical; if TRUE, returns a list containing the
+#'   category probabilities (`prob`) and the expected latent response
+#'   (`mu`). Defaults to `FALSE`.
+#'
+#' @returns If `return_mu = FALSE`, a matrix of category response
+#'   probabilities. Otherwise, a list containing:
+#'   \describe{
+#'     \item{prob}{A matrix of category response probabilities.}
+#'     \item{mu}{A vector of expected latent responses.}
+#'   }
+#'
+#' @export
+#'
+#' @examples
+#' theta <- matrix(rnorm(100), ncol = 1)
+#' P_DRM(theta, a = 1, c = 0, nu = 5, ncats = 5)
+P_DRM <- function(theta, a, c, nu, ncats = NULL, cut_score = NULL,
+                  return_mu = FALSE) {
+
+  if (!is.matrix(theta)) {
+    stop("'theta' must be a matrix.")
+  }
+
+  if (!is.numeric(a) || !is.vector(a)) {
+    stop("'a' must be a numeric vector.")
+  }
+
+  if (ncol(theta) != length(a)) {
+    stop("The number of columns in 'theta' must match the length of 'a'.")
+  }
+
+  p <- P_2PL(theta = theta, a = a, b = c)
+
+  if (is.null(cut_score) & is.null(ncats)) {
+    stop("Specify either 'ncats' or 'cut_score'.")
+  } else if (is.null(cut_score)) {
+    cut_score <- (1:(ncats - 1)) / ncats
+  } else {
+    ncats <- length(cut_score) + 1
+  }
+
+  probs <- matrix(nrow = nrow(theta), ncol = ncats - 1)
+
+  for (i in 1:length(cut_score)) {
+    probs[, i] <- stats::pbeta(
+      q = cut_score[i],
+      shape1 = p * nu,
+      shape2 = (1 - p) * nu
+    )
+  }
+
+  if (return_mu) {
+    return(
+      list(
+        prob = cbind(probs, 1) - cbind(0, probs),
+        mu = p
+      )
+    )
+  } else {
+    return(cbind(probs, 1) - cbind(0, probs))
+  }
+}
+
+
 ################################################################################
 # Internal Functions
 ################################################################################
@@ -207,32 +288,6 @@ transform_group <- function(data, group) {
   stop("`group` must be integer, character, or factor.")
 }
 
-P_DRM <- function(theta, a, b, nu, ncats=NULL, cut_score=NULL, return_mu = FALSE){
-  p <- P_2PL(theta = theta, a = a, b = b)
-  if(is.null(cut_score) & is.null(ncats)){
-    stop("Specify either ncat or cut_score.")
-  }else if(is.null(cut_score)){
-    cut_score <- (1:(ncats-1))/ncats
-  }else{
-    ncats <- length(cut_score)+1
-  }
-
-  probs <- matrix(nrow = nrow(theta), ncol = ncats-1)
-
-  for(i in 1:length(cut_score)){
-    probs[,i] <- stats::pbeta(q = cut_score[i],
-                       shape1 = p*nu,
-                       shape2 = (1-p)*nu)
-  }
-  if(return_mu){
-    return(
-      list(prob = cbind(probs,1)-cbind(0,probs),
-           mu = p)
-    )
-  }else {
-    return(cbind(probs,1)-cbind(0,probs))
-  }
-}
 
 diff_to_matrix <- function(par_id, vec) {
   mat <- as.matrix(par_id)

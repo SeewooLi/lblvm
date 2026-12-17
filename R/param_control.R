@@ -718,7 +718,7 @@ format_to_prior <- function(init_mat) {
   for (g in groups) {
 
     # Mean vector
-    f_mean[[g]] <- setNames(
+    f_mean[[g]] <- stats::setNames(
       mean_mat[, g],
       dims
     )

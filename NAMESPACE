@@ -2,6 +2,7 @@
 
 S3method(plot,dr)
 export(BF)
+export(P_DRM)
 export(Wald_drm)
 export(cfa_cont)
 export(cfa_drm)
