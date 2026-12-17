@@ -78,6 +78,10 @@ efa_drm <- function(data,dimension,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,ma
 
   helper_matrices <- efa_helper_matrices(dimension, data, eq_interval = eq_interval)
 
+  f_struc_control <- group_distribution_matrices("",
+                                                 M = dimension,
+                                                 G = 1)
+
   fit <- dr_sim(data,
                 dimension = dimension,
                 contrast_m = helper_matrices$load_mat,
@@ -93,7 +97,7 @@ efa_drm <- function(data,dimension,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,ma
                 threshold = threshold,
                 range = range,
                 q = q,
-                est_cov = FALSE,
+                f_struc_control = f_struc_control,
                 t_prior = t_prior,
                 estimation=estimation
   )
@@ -199,6 +203,10 @@ cfa_drm <- function(formula,data,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,max_
 
   helper_matrices <- cfa_helper_matrices(erase_comments(formula), data, eq_interval = eq_interval)
 
+  f_struc_control <- group_distribution_matrices(erase_comments(formula, remove_f_struc = FALSE),
+                                                 M = helper_matrices$d,
+                                                 G = 1)
+
   fit <- dr_sim(data,
                 dimension = helper_matrices$d,
                 contrast_m = helper_matrices$load_mat,
@@ -214,7 +222,7 @@ cfa_drm <- function(formula,data,t_prior=NULL,range=c(-4,4),q=41,ngrid=1000,max_
                 threshold = threshold,
                 range = range,
                 q = q,
-                est_cov = est_cov,
+                f_struc_control = f_struc_control,
                 t_prior = t_prior,
                 estimation=estimation
   )

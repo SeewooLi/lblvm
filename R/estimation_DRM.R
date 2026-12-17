@@ -348,7 +348,7 @@ L1L2_sim <- function(par, e.response, grid, beta_grid, d, posterior=NULL, respon
 ################################################################################
 dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, initialitem=NULL, ngrid=1000,
                max_iter=200, threshold=0.0000001,contrast_m=NULL, eq_constraint=NULL,
-               par_id=NULL, grouping=NULL, est_cov=FALSE, f_cov=NULL, estimation="EM",threshold2=0.01){
+               par_id=NULL, grouping=NULL, f_struc_control=NULL, estimation="EM",threshold2=0.01){
   # data to matrix
   data <- as.matrix(data)
   if(is.null(colnames(data))) colnames(data) <- paste0("v", 1:ncol(data))
@@ -368,13 +368,16 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
 
   # preparation for EM
   I <- initialitem
-  if(is.null(f_cov)) f_cov <- diag(dimension)
-  sds <- sqrt(diag(f_cov))
-  prior <- mvtnorm::dmvnorm(grid,
-                            mean = rep(0, dimension),
-                            sigma = f_cov
+  prior_param <- format_to_prior(f_struc_control$init_mat)
+
+  factor_means <- prior_param$f_mean[[1]]
+  f_cov <- prior_param$cov_mat[[1]]
+  prior0 <- mvtnorm::dmvnorm(grid,
+                             mean = factor_means,
+                             sigma = f_cov
   )
-  prior <- prior/sum(prior)
+  prior <- prior0/sum(prior0)
+
   iter <- 0
   diff <- 1
 
@@ -426,19 +429,17 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
       logL <- E$logL
 
       # estimating cov matrix
-      factor_means <- as.vector(E$Ak%*%E$grid)
-      cov_mat <- t(E$grid) %*% sweep(E$grid, 1, E$Ak, FUN = "*") - factor_means %*% t(factor_means)
-      sds <- sqrt(diag(cov_mat))
-      cov_mat <- cov_mat / (sds %o% sds)
+      prior_param <- f_struc_update(f_struc_control, E$Ak, 1, 1, grid)
 
       # update prior
-      if(est_cov){
-        f_cov <- cov_mat
-        prior <- mvtnorm::dmvnorm(grid,
-                                  mean = rep(0, dimension),
-                                  sigma = f_cov)
-        prior <- prior/sum(prior)
-      }
+      factor_means <- prior_param$f_mean[[1]]
+      f_cov <- prior_param$cov_mat[[1]]
+      prior0 <- mvtnorm::dmvnorm(grid,
+                                 mean = factor_means,
+                                 sigma = f_cov
+      )
+      prior <- prior0/sum(prior0)
+      sds <- sqrt(diag(f_cov))
       #--------------------------------
       # MHRM algorithm
       #--------------------------------
@@ -470,13 +471,15 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
       g_approx <- updated_gH$g_approx
       H_approx <- updated_gH$H_approx
       grad_norm <- updated_gH$grad_norm
-      if(est_cov){
-        f_cov <- updated_gH$f_cov
-        sds <- sqrt(diag(f_cov))
-        f_cov <- f_cov / (sds %o% sds)
-      }
+
+      # estimating cov matrix
+      prior_param <- f_struc_update(f_struc_control, Ak=NULL, 1, 1, grid,
+                                    f_mean = updated_gH$factor_means,
+                                    f_cov = updated_gH$f_cov)
+      factor_means <- prior_param$f_mean[[1]]
+      f_cov <- prior_param$cov_mat[[1]]
+      sds <- sqrt(diag(f_cov))
       eff_par <- updated_gH$eff_par
-      factor_means <- rep(0, dimension) # updated_gH$factor_means
     }
 
 
