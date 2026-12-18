@@ -372,6 +372,10 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
 
   factor_means <- prior_param$f_mean[[1]]
   f_cov <- prior_param$cov_mat[[1]]
+
+  print(factor_means)
+  print(f_cov)
+
   prior0 <- mvtnorm::dmvnorm(grid,
                              mean = factor_means,
                              sigma = f_cov
@@ -432,14 +436,15 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
       prior_param <- f_struc_update(f_struc_control, E$Ak, 1, 1, grid)
 
       # update prior
-      factor_means <- prior_param$f_mean[[1]]
-      f_cov <- prior_param$cov_mat[[1]]
+      factor_means <- prior_param$par$f_mean[[1]]
+      f_cov <- prior_param$par$cov_mat[[1]]
       prior0 <- mvtnorm::dmvnorm(grid,
                                  mean = factor_means,
                                  sigma = f_cov
       )
       prior <- prior0/sum(prior0)
-      sds <- sqrt(diag(f_cov))
+      sds <- prior_param$scaling$scaling_factor
+      mean_center <- prior_param$scaling$centering_factor
       #--------------------------------
       # MHRM algorithm
       #--------------------------------
@@ -476,9 +481,12 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
       prior_param <- f_struc_update(f_struc_control, Ak=NULL, 1, 1, grid,
                                     f_mean = updated_gH$factor_means,
                                     f_cov = updated_gH$f_cov)
-      factor_means <- prior_param$f_mean[[1]]
-      f_cov <- prior_param$cov_mat[[1]]
-      sds <- sqrt(diag(f_cov))
+
+      sds <- prior_param$scaling$scaling_factor
+      mean_center <- prior_param$scaling$centering_factor
+
+      factor_means <- prior_param$par$f_mean[[1]]
+      f_cov <- prior_param$par$cov_mat[[1]]
       eff_par <- updated_gH$eff_par
     }
 
@@ -486,10 +494,10 @@ dr_sim <- function(data, dimension=NULL, range=c(-4,4), q=11, t_prior=0.25, init
     # adjust parameters
     if(dimension == 1){
       initialitem[[1]][,1] <- initialitem[[1]][,1] * sds
-      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * factor_means
+      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * mean_center
     }else{
       initialitem[[1]][,1:dimension] <- sweep(initialitem[[1]][,1:dimension], 2, sds, FUN = "*")
-      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% factor_means
+      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% mean_center
     }
     initialitem[[1]][is.na(par_id[,1:(dimension+1)])] <- init[[1]][is.na(par_id[,1:(dimension+1)])]
     if(!is.null(eq_constraint) & (max(eq_constraint)>0)){
@@ -679,20 +687,21 @@ dr_group <- function(
     prior <- list()
     for(g in 1:ngroup){
       prior0 <- mvtnorm::dmvnorm(grid,
-                                 mean = prior_param$f_mean[[g]],
-                                 sigma = prior_param$cov_mat[[g]]
+                                 mean = prior_param$par$f_mean[[g]],
+                                 sigma = prior_param$par$cov_mat[[g]]
       )
       prior[[g]] <- prior0/sum(prior0)
     }
-    sds <- sqrt(diag(prior_param$cov_mat[[1]]))
+    sds <- prior_param$scaling$scaling_factor
+    mean_center <- prior_param$scaling$centering_factor
 
     # adjust parameters
     if(dimension == 1){
       initialitem[[1]][,1] <- initialitem[[1]][,1] * sds
-      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * prior_param$f_mean[[1]]
+      initialitem[[1]][,2] <- initialitem[[1]][,2] + initialitem[[1]][,1] * mean_center
     }else{
       initialitem[[1]][,1:dimension] <- sweep(initialitem[[1]][,1:dimension], 2, sds, FUN = "*")
-      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% prior_param$f_mean[[1]]
+      initialitem[[1]][,dimension+1] <- initialitem[[1]][,dimension+1] + initialitem[[1]][,1:dimension] %*% mean_center
     }
     initialitem[[1]][is.na(par_id[,1:(dimension+1)])] <- init[[1]][is.na(par_id[,1:(dimension+1)])]
     if(!is.null(eq_constraint) & (max(eq_constraint)>0)){
@@ -753,8 +762,8 @@ dr_group <- function(
          AIC= -2*logL+2*eff_par_c,
          BIC= -2*logL+log(mean(colSums(!is.na(data))))*eff_par_c,
          ICOMP= ICOMP(logL, M$se_cov_raw),
-         cov_mat = prior_param$cov_mat,
-         f_mean = prior_param$f_mean,
+         cov_mat = prior_param$par$cov_mat,
+         f_mean = prior_param$par$f_mean,
          eff_par = eff_par_c,
          Options = Options # specified argument values
     ),

@@ -783,9 +783,10 @@ f_struc_update <- function(f_struc_control, Ak=NULL, N_g, ngroup, grid,
       new_est$MEAN[idx_temp] <- sum(new_est$MEAN[idx_temp])/sum(N_g[idx_temp[,2]])
     }
   }
+  centering_factor <- new_est_temp$MEAN[,1] - f_struc_control$init_mat$MEAN[,1]
   new_est$MEAN <- sweep(new_est$MEAN,
                         1,
-                        new_est_temp$MEAN[,1] - f_struc_control$init_mat$MEAN[,1], # centering
+                        centering_factor, # centering
                         FUN = "-")
   new_est$MEAN[is.na(f_struc_control$par_id$MEAN)] <-
     f_struc_control$init_mat$MEAN[is.na(f_struc_control$par_id$MEAN)]
@@ -813,9 +814,10 @@ f_struc_update <- function(f_struc_control, Ak=NULL, N_g, ngroup, grid,
       new_est$VAR[idx_temp] <- sum(new_est$VAR[idx_temp])/sum(N_g[idx_temp[,2]])
     }
   }
+  scaling_factor <- new_est_temp$VAR[,1] / f_struc_control$init_mat$VAR[,1]
   new_est$VAR <- sweep(new_est$VAR,
                        1,
-                       f_struc_control$init_mat$VAR[,1] / new_est_temp$VAR[,1], # scaling
+                       1 / scaling_factor, # scaling
                        FUN = "*")
   new_est$VAR[is.na(f_struc_control$par_id$VAR)] <-
     f_struc_control$init_mat$VAR[is.na(f_struc_control$par_id$VAR)]
@@ -831,5 +833,13 @@ f_struc_update <- function(f_struc_control, Ak=NULL, N_g, ngroup, grid,
       f_struc_control$init_mat$COR[is.na(f_struc_control$par_id$COR)]
   }
 
-  return(format_to_prior(new_est))
+  return(
+    list(
+      par = format_to_prior(new_est),
+      scaling = list(
+        scaling_factor = sqrt(scaling_factor),
+        centering_factor = centering_factor
+      )
+    )
+  )
 }
